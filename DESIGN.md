@@ -1,0 +1,31 @@
+# Design: Mica Grice Tattoos
+
+## Idea
+Her work is fine line, floral and illustrative, so the site is light and airy and lets the photos carry it. Warm paper, black ink, her 🌿 **sage** as the accent, and the **mint** from her "Bottomless tattoos" posts for anything Bottomless or waiting-list. A fine-line botanical sprig (`src/site/Sprig.tsx`) draws itself in like linework as you scroll.
+
+**Stencil violet** keeps one job: things that are planned but not inked yet. Thermal stencils go on in purple before the ink, so dashed violet = planned and solid black = done. That covers the client progress line, the form step bar, scheduled sessions and the "How booking works" numbers, which ink in as they scroll into view.
+
+## Colour
+Tokens on `:root` in `src/styles.css`: `--ground #f8f5ef`, `--surface`, `--sunk`, `--ink #1c1b18`, `--muted`, `--line`, `--sage #4f6b53`, `--mint #d3ebe1` / `--mint-ink`, `--stencil #6a4fc9`, `--red` (alerts only), `--ok`. Light mode only, including her studio area (`data-area="studio"` just makes it denser).
+
+## Type
+- **Gloock** headings: high-contrast serif with a flash-sheet feel. Not one of the AI-default faces (Fraunces, Bricolage, etc.).
+- **Hanken Grotesk** body and UI. 17px site, 15px studio, 16px inputs (stops iOS zoom).
+- **Mrs Saint Delafield** script only for "a lot" in the hero and her signature on About, echoing the script lettering she tattoos.
+- No all-caps eyebrows, no monospace labels.
+
+## Signature pieces
+- **Hero**: three of her starred pieces dealt like photo prints, with the sprig drawing in beside them.
+- **Bottomless card**: mint, with a dot per tattoo for each tier (filled = minimum, outline = up to the maximum).
+- **Reviews**: a swipeable row of quote cards from her Instagram Reviews highlight.
+- **Week strip** in the studio: two weeks with each session drawn at its real length.
+
+## Voice
+First person, Mica's own words from her Instagram and form, lightly trimmed. Plain and friendly. No em dashes.
+
+## Decisions Log
+| Date | Decision | Why |
+|---|---|---|
+| 2026-11-30 | Flash-sheet palette, stencil violet for "planned", dark studio | First version. |
+| 2026-11-30 | Became her full website; light mode everywhere; sage and mint from her Instagram; script accent | Lewis: light mode by default, and a full personal site showing her best work and reviews, with the form as part of it. |
+| 2026-11-30 | Form mirrors her Google Form; Open / Waiting list / Closed modes | She's on maternity leave running a waiting list. |

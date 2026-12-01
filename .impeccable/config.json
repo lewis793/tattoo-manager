@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "src/styles.css"
+        ],
+        "createdAt": "2026-12-01T01:36:33.024Z",
+        "reason": "Claude triage: L217 is the .steps connector, a zero-height ::before line drawn with border-top (no radius), not an accent border on a card"
+      }
+    ]
+  }
+}
