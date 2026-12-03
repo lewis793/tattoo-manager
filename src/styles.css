@@ -661,6 +661,7 @@ label.check input { width: 20px; height: 20px; accent-color: var(--ink); flex: n
 .to-stage:active { cursor: grabbing; }
 .to-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .to-ink { position: absolute; max-width: none; mix-blend-mode: multiply; pointer-events: none; transform-origin: center; }
+.to-layer { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: multiply; pointer-events: none; }
 .to-cam-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #eee8dd; }
 .to-cam-msg p { max-width: 32ch; margin: 0; }
 .to-hint {

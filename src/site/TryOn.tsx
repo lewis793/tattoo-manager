@@ -3,9 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { SAMPLE_FLASH } from '../content/site';
 import { api } from '../lib/api';
 import { setTryOnHandoff } from '../lib/tryOnHandoff';
-import { compose, drawCover, grabBackground, inkFilter, inkify, loadImage, renderInk, type Placement } from '../lib/tryOn';
+import { compose, composeLayer, drawCover, grabBackground, inkFilter, inkify, loadImage, renderInk, type Placement } from '../lib/tryOn';
 import { useLoad } from '../lib/useLoad';
-import { angleOf, apply, grayFrom, scaleOf, SkinTracker } from '../lib/skinTracker';
+import { angleOf, apply, grayFrom, invert, scaleOf, SkinTracker, type Pt } from '../lib/skinTracker';
+import { loadSkinSegmenter, skinProbability } from '../lib/skinSegmenter';
+import { cornerAlpha, drawMesh, warp } from '../lib/meshWarp';
+import { MeshGL } from '../lib/meshGL';
 
 interface Chosen { url: string; name: string; isFlash: boolean }
 type CamState = 'off' | 'starting' | 'live' | 'blocked' | 'none';
@@ -13,6 +16,15 @@ type Hold = 'off' | 'holding' | 'weak' | 'lost' | 'nogrip';
 
 const START: Placement = { x: 0.5, y: 0.5, w: 0.36, rot: 0 };
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Only clip to the skin map if it actually sees skin around where the design was put (centre of it). */
+function trustSkin(skin: Float32Array | null, cx: number, cy: number, r: number, w: number, h: number) {
+  if (!skin) return false;
+  let inSkin = 0, total = 0;
+  r = Math.max(3, r);
+  for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(h, cy + r); y++)
+    for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(w, cx + r); x++) { total++; if (skin[y * w + x] > 0.5) inSkin++; }
+  return total > 0 && inSkin / total > 0.5;
+}
 
 export default function TryOn() {
   const navigate = useNavigate();
@@ -41,6 +53,12 @@ export default function TryOn() {
   const placeRef = useRef(place);
   placeRef.current = place;
   const edited = useRef(false); // the client moved/resized it by hand: grip the skin again where it is now
+  // While holding, the design is drawn bent and clipped to skin on a stage-size layer instead.
+  const layerRef = useRef<HTMLCanvasElement>(null);
+  const [warped, setWarped] = useState(false);
+  const warpedRef = useRef(false);
+  const showWarp = (on: boolean) => { if (warpedRef.current !== on) { warpedRef.current = on; setWarped(on); } };
+  const touched = () => { edited.current = true; showWarp(false); };
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -80,6 +98,8 @@ export default function TryOn() {
   }, [stopCamera]);
 
   useEffect(() => stopCamera, [stopCamera]);
+  // Start fetching the skin finder once the camera's open, so it's ready by the time they tap Hold.
+  useEffect(() => { if (cam === 'live') loadSkinSegmenter().catch(() => undefined); }, [cam]);
   // The video element is swapped out while a frame is held, so reattach the stream when it comes back.
   useEffect(() => {
     const v = videoRef.current;
@@ -125,6 +145,7 @@ export default function TryOn() {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     setHint(false);
+    showWarp(false);
   }
   function onMove(e: React.PointerEvent) {
     const pts = pointers.current;
@@ -135,7 +156,7 @@ export default function TryOn() {
     const before = [...pts.values()];
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const after = [...pts.values()];
-    edited.current = true;
+    touched();
 
     if (after.length === 1) {
       const dx = (e.clientX - prev.x) / width;
@@ -163,7 +184,7 @@ export default function TryOn() {
   function onUp(e: React.PointerEvent) { pointers.current.delete(e.pointerId); }
   function onWheel(e: React.WheelEvent) {
     setHint(false);
-    edited.current = true;
+    touched();
     setPlace((p) => ({ ...p, w: clamp(p.w * (e.deltaY < 0 ? 1.06 : 0.94), 0.05, 1.4) }));
   }
 
@@ -198,7 +219,9 @@ export default function TryOn() {
   async function picture(): Promise<File | null> {
     const bg = freeze();
     if (!bg || !inkImg || !inkCanvas.current) { setMsg('Point your camera at the spot first, or use a photo.'); return null; }
-    const blob = await compose(bg, inkCanvas.current, place, stageSize().w);
+    const blob = warpedRef.current && layerRef.current
+      ? await composeLayer(bg, layerRef.current, stageSize().w)
+      : await compose(bg, inkCanvas.current, place, stageSize().w);
     return new File([blob], 'tattoo-try-on.jpg', { type: 'image/jpeg' });
   }
   async function save() {
@@ -242,6 +265,7 @@ export default function TryOn() {
 
   // ---------- hold in place: stick the design to the patch of skin under it
   const holding = hold !== 'off';
+  useEffect(() => { if (!holding) showWarp(false); }, [holding]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!holding || !live) return;
     let stop = false;
@@ -253,39 +277,137 @@ export default function TryOn() {
     const tracker = new SkinTracker();
     const proc = document.createElement('canvas');
     const ctx = proc.getContext('2d', { willReadFrequently: true })!;
+    const maskC = document.createElement('canvas');
+    const mctx = maskC.getContext('2d')!;
+    // The skin finder downloads on first use; until it's ready the design still follows, just unclipped.
+    let seg: Awaited<ReturnType<typeof loadSkinSegmenter>> | null = null;
+    loadSkinSegmenter().then((s) => { if (!stop) seg = s; }).catch(() => undefined);
+    let skinSm: Float32Array | null = null;
+    let nextSeg = 0; // the skin finder is slow on some phones: run it now and then, and move its map with the skin in between
+    let segPose = tracker.overall;
+    let maskStale = true;
+    let useMask = false;
+    let maskDecided = false;
+    const COLS = 8, ROWS = 8;
+    const gl = MeshGL.create(); // falls back to plain canvas drawing without WebGL
+    let src: Pt[] = []; // grid over the design (design pixels)
+    let verts: Pt[] = []; // the same grid on the frame at lock time (frame pixels)
+    let reach = 30;
+    let toFrame = 1; // design px -> frame px at lock time
 
     const tick = () => {
       if (stop) return;
       raf = requestAnimationFrame(tick);
       const v = videoRef.current;
       const stage = stageRef.current;
-      if (!v || !stage || !v.videoWidth || v.currentTime === lastTime) return;
+      const layer = layerRef.current;
+      const design = inkCanvas.current;
+      if (!v || !stage || !layer || !design || !design.width || !v.videoWidth || v.currentTime === lastTime) return;
       if (pointers.current.size > 0) return; // they're moving it: their fingers win, then we grip again
       lastTime = v.currentTime;
       // Work on a small copy of exactly what the stage shows (same crop and mirroring).
       const sw = stage.clientWidth, sh = stage.clientHeight;
       const k = Math.min(1, 300 / sw);
       const pw = Math.round(sw * k), ph = Math.round(sh * k);
-      if (proc.width !== pw || proc.height !== ph) { proc.width = pw; proc.height = ph; }
+      if (proc.width !== pw || proc.height !== ph) { proc.width = pw; proc.height = ph; maskC.width = pw; maskC.height = ph; skinSm = null; }
       drawCover(ctx, v, v.videoWidth, v.videoHeight, pw, ph, mirror);
       const frame = grayFrom(ctx.getImageData(0, 0, pw, ph));
+
+      // Which pixels are skin, smoothed over a couple of frames so the edge doesn't flicker.
+      let fresh = false;
+      const now = performance.now();
+      if (seg && now >= nextSeg) {
+        try {
+          const p = skinProbability(seg, proc, now);
+          const cost = performance.now() - now;
+          nextSeg = now + Math.max(0, cost * 3 - 12); // keep it to about a quarter of the time
+          if (p) {
+            if (skinSm && skinSm.length === p.length) for (let i = 0; i < p.length; i++) skinSm[i] = skinSm[i] * 0.35 + p[i] * 0.65;
+            else skinSm = p;
+            fresh = true;
+          }
+        } catch { seg = null; }
+      }
+      const skin = skinSm;
 
       if (!base || relock.current || edited.current) {
         relock.current = false;
         edited.current = false;
         base = placeRef.current;
-        const c = inkCanvas.current;
         const wpx = base.w * pw;
-        const hpx = c && c.width ? (wpx * c.height) / c.width : wpx;
-        const found = tracker.lock(frame, base.x * pw, base.y * ph, Math.max(30, 0.65 * Math.hypot(wpx, hpx)));
-        show(found < 10 ? 'nogrip' : 'holding');
-        return;
+        const hpx = (wpx * design.height) / design.width;
+        reach = Math.max(30, 0.65 * Math.hypot(wpx, hpx));
+        maskDecided = false;
+        useMask = trustSkin(skin, base.x * pw, base.y * ph, Math.min(wpx, hpx) / 4, pw, ph);
+        if (skin) maskDecided = true;
+        const found = tracker.lock(frame, base.x * pw, base.y * ph, reach, useMask ? skin : null);
+        maskStale = true;
+        toFrame = wpx / design.width;
+        const t = (base.rot * Math.PI) / 180, cs = Math.cos(t), sn = Math.sin(t);
+        src = []; verts = [];
+        for (let j = 0; j <= ROWS; j++) for (let i = 0; i <= COLS; i++) {
+          const sx = (i / COLS) * design.width, sy = (j / ROWS) * design.height;
+          const dx = (sx - design.width / 2) * toFrame, dy = (sy - design.height / 2) * toFrame;
+          src.push({ x: sx, y: sy });
+          verts.push({ x: base.x * pw + dx * cs - dy * sn, y: base.y * ph + dx * sn + dy * cs });
+        }
+        if (found < 10) { show('nogrip'); showWarp(false); return; }
+        show('holding');
+      } else {
+        if (!maskDecided && skin) { // the skin finder has just finished downloading
+          const c = apply(tracker.overall, { x: base.x * pw, y: base.y * ph });
+          useMask = trustSkin(skin, c.x, c.y, (Math.min(base.w * pw, (base.w * pw * design.height) / design.width) / 4) * scaleOf(tracker.overall), pw, ph);
+          maskDecided = true;
+        }
+        const { m, grip } = tracker.update(frame, useMask ? skin : null);
+        if (grip === 'lost') { show('lost'); showWarp(false); return; }
+        show(grip === 'weak' ? 'weak' : 'holding');
+        const c = apply(m, { x: base.x * pw, y: base.y * ph });
+        setPlace({ x: c.x / pw, y: c.y / ph, w: base.w * scaleOf(m), rot: ((base.rot + angleOf(m) + 540) % 360) - 180 });
       }
-      const { sim, grip } = tracker.update(frame);
-      if (grip === 'lost') { show('lost'); return; }
-      show(grip === 'weak' ? 'weak' : 'holding');
-      const c = apply(sim, { x: base.x * pw, y: base.y * ph });
-      setPlace({ x: c.x / pw, y: c.y / ph, w: base.w * scaleOf(sim), rot: ((base.rot + angleOf(sim) + 540) % 360) - 180 });
+
+      // Bend the design to follow the skin under it, then keep only the parts that land on skin.
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const lw = Math.round(sw * dpr), lh = Math.round(sh * dpr);
+      if (layer.width !== lw || layer.height !== lh) { layer.width = lw; layer.height = lh; }
+      const fx = lw / pw, fy = lh / ph;
+      const m = tracker.overall;
+      const { ref, cur } = tracker.points();
+      const dst = warp(ref, cur, m, verts, reach).map((p) => ({ x: p.x * fx, y: p.y * fy }));
+      // Compare each piece's area with the design stretched only along the limb (the larger stretch):
+      // pieces squashed beyond that are turning away from the camera and fade.
+      const pp = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d) / 2;
+      const det = m.a * m.d - m.b * m.c;
+      const big2 = pp + Math.sqrt(Math.max(0, pp * pp - det * det));
+      const lc = layer.getContext('2d')!;
+      lc.setTransform(1, 0, 0, 1, 0, 0);
+      lc.globalCompositeOperation = 'source-over';
+      lc.clearRect(0, 0, lw, lh);
+      const ref2 = big2 * toFrame * toFrame * fx * fy;
+      if (gl) {
+        gl.draw(design, src, dst, cornerAlpha(src, dst, COLS, ROWS, ref2), COLS, ROWS, lw, lh);
+        lc.drawImage(gl.canvas, 0, 0);
+      } else drawMesh(lc, design, src, dst, COLS, ROWS, ref2);
+      if (useMask && skin) {
+        if (fresh || maskStale) {
+          const img = mctx.createImageData(pw, ph);
+          for (let i = 0, j = 3; i < skin.length; i++, j += 4) img.data[j] = Math.max(0, Math.min(255, (skin[i] - 0.3) * 640));
+          mctx.putImageData(img, 0, 0);
+          segPose = m;
+          maskStale = false;
+        }
+        // Carry an older skin map along with the skin's movement since it was made.
+        const r = apply(m, apply(invert(segPose), { x: 0, y: 0 }));
+        const ra = apply(m, apply(invert(segPose), { x: 1, y: 0 }));
+        const rb = apply(m, apply(invert(segPose), { x: 0, y: 1 }));
+        lc.setTransform((ra.x - r.x) * fx, (ra.y - r.y) * fy, (rb.x - r.x) * fx, (rb.y - r.y) * fy, r.x * fx, r.y * fy);
+        lc.globalCompositeOperation = 'destination-in';
+        lc.imageSmoothingEnabled = true;
+        lc.drawImage(maskC, 0, 0);
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.globalCompositeOperation = 'source-over';
+      }
+      showWarp(true);
     };
     tick();
     return () => { stop = true; cancelAnimationFrame(raf); };
@@ -353,9 +475,10 @@ export default function TryOn() {
               <canvas ref={inkCanvas} className="to-ink" aria-hidden
                 style={{
                   left: `${place.x * 100}%`, top: `${place.y * 100}%`, width: `${place.w * 100}%`,
-                  transform: `translate(-50%, -50%) rotate(${place.rot}deg)`, visibility: inkImg ? 'visible' : 'hidden', filter: inkFilter(),
+                  transform: `translate(-50%, -50%) rotate(${place.rot}deg)`, visibility: inkImg && !warped ? 'visible' : 'hidden', filter: inkFilter(),
                 }} />
             )}
+            {ink && <canvas ref={layerRef} className="to-layer" aria-hidden style={{ visibility: warped ? 'visible' : 'hidden', filter: inkFilter() }} />}
 
             {hint && ink && <p className="to-hint">Drag to move · pinch to resize and turn · then Hold in place</p>}
             {hold === 'nogrip' && <p className="to-hint wrap">Not much detail to hold on to here. Get the edge of your arm or leg in shot, or more light.</p>}
@@ -388,11 +511,11 @@ export default function TryOn() {
           <div className="to-sliders">
             <label>Size
               <input type="range" min={0.05} max={1.2} step={0.01} value={place.w}
-                onChange={(e) => { edited.current = true; setPlace((p) => ({ ...p, w: Number(e.target.value) })); }} />
+                onChange={(e) => { touched(); setPlace((p) => ({ ...p, w: Number(e.target.value) })); }} />
             </label>
             <label>Turn
               <input type="range" min={-180} max={180} step={1} value={Math.round(place.rot)}
-                onChange={(e) => { edited.current = true; setPlace((p) => ({ ...p, rot: Number(e.target.value) })); }} />
+                onChange={(e) => { touched(); setPlace((p) => ({ ...p, rot: Number(e.target.value) })); }} />
             </label>
             <label>Curve
               <input type="range" min={0} max={1} step={0.01} value={curve} onChange={(e) => setCurve(Number(e.target.value))} />

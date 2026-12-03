@@ -1,21 +1,22 @@
 // "Hold in place": keeps a design stuck to a patch of skin by following tiny details around it
 // (pores, hairs, freckles, the edge of the limb, other tattoos) from frame to frame.
-// Pyramidal Lucas-Kanade optical flow + a robust similarity fit (move, turn, scale). Runs on the device.
+// Pyramidal Lucas-Kanade optical flow, then a robust affine fit (move, turn, scale, and the squash/skew
+// you get when a limb turns). The individual points also drive a mesh warp, so the design bends.
 
 export interface Gray { w: number; h: number; d: Float32Array }
-interface Pt { x: number; y: number }
-/** p' = z p + t, with z = a + ib (turn and scale) */
-export interface Sim { a: number; b: number; tx: number; ty: number }
+export interface Pt { x: number; y: number }
+/** x' = a x + b y + tx,  y' = c x + d y + ty */
+export interface Aff { a: number; b: number; c: number; d: number; tx: number; ty: number }
 
-export const IDENTITY: Sim = { a: 1, b: 0, tx: 0, ty: 0 };
-export const apply = (s: Sim, p: Pt): Pt => ({ x: s.a * p.x - s.b * p.y + s.tx, y: s.b * p.x + s.a * p.y + s.ty });
-function invert(s: Sim): Sim {
-  const n = s.a * s.a + s.b * s.b;
-  const a = s.a / n, b = -s.b / n;
-  return { a, b, tx: -(a * s.tx - b * s.ty), ty: -(b * s.tx + a * s.ty) };
+export const IDENTITY: Aff = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+export const apply = (m: Aff, p: Pt): Pt => ({ x: m.a * p.x + m.b * p.y + m.tx, y: m.c * p.x + m.d * p.y + m.ty });
+export function invert(m: Aff): Aff {
+  const det = m.a * m.d - m.b * m.c;
+  const a = m.d / det, b = -m.b / det, c = -m.c / det, d = m.a / det;
+  return { a, b, c, d, tx: -(a * m.tx + b * m.ty), ty: -(c * m.tx + d * m.ty) };
 }
-export const scaleOf = (s: Sim) => Math.hypot(s.a, s.b);
-export const angleOf = (s: Sim) => (Math.atan2(s.b, s.a) * 180) / Math.PI;
+export const scaleOf = (m: Aff) => Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+export const angleOf = (m: Aff) => (Math.atan2(m.c, m.a) * 180) / Math.PI;
 
 // ---------- images
 
@@ -125,7 +126,7 @@ function flow(from: Pyramid, to: Pyramid, p: Pt): Pt | null {
 
 // ---------- features
 
-function corners(g: Gray, cx: number, cy: number, r: number, max: number, avoid: Pt[], minDist = 6): Pt[] {
+function corners(g: Gray, cx: number, cy: number, r: number, max: number, avoid: Pt[], minDist = 6, skin?: Float32Array | null): Pt[] {
   const { w, h } = g;
   const { gx, gy } = gradients(g);
   const x0 = Math.max(WIN + 2, Math.floor(cx - r)), x1 = Math.min(w - WIN - 3, Math.ceil(cx + r));
@@ -137,6 +138,7 @@ function corners(g: Gray, cx: number, cy: number, r: number, max: number, avoid:
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
+      if (skin && skin[y * w + x] < 0.5) continue; // only grip skin, not the table behind it
       let a = 0, b = 0, c = 0;
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
@@ -173,51 +175,56 @@ function corners(g: Gray, cx: number, cy: number, r: number, max: number, avoid:
 
 // ---------- fitting
 
-function fitTwo(a1: Pt, a2: Pt, b1: Pt, b2: Pt): Sim | null {
-  const ax = a1.x - a2.x, ay = a1.y - a2.y, bx = b1.x - b2.x, by = b1.y - b2.y;
-  const n = ax * ax + ay * ay;
-  if (n < 4) return null;
-  const a = (bx * ax + by * ay) / n, b = (by * ax - bx * ay) / n;
-  return { a, b, tx: b1.x - (a * a1.x - b * a1.y), ty: b1.y - (b * a1.x + a * a1.y) };
-}
-
-function fitAll(src: Pt[], dst: Pt[]): Sim {
+/** Least-squares affine from src to dst (exact for 3 points). */
+function fitAffine(src: Pt[], dst: Pt[]): Aff | null {
   const n = src.length;
   let sx = 0, sy = 0, dx = 0, dy = 0;
   for (let i = 0; i < n; i++) { sx += src[i].x; sy += src[i].y; dx += dst[i].x; dy += dst[i].y; }
   sx /= n; sy /= n; dx /= n; dy /= n;
-  let num1 = 0, num2 = 0, den = 0;
+  let xx = 0, xy = 0, yy = 0, xu = 0, yu = 0, xv = 0, yv = 0;
   for (let i = 0; i < n; i++) {
     const px = src[i].x - sx, py = src[i].y - sy, qx = dst[i].x - dx, qy = dst[i].y - dy;
-    num1 += px * qx + py * qy;
-    num2 += px * qy - py * qx;
-    den += px * px + py * py;
+    xx += px * px; xy += px * py; yy += py * py;
+    xu += px * qx; yu += py * qx; xv += px * qy; yv += py * qy;
   }
-  const a = num1 / den, b = num2 / den;
-  return { a, b, tx: dx - (a * sx - b * sy), ty: dy - (b * sx + a * sy) };
+  const det = xx * yy - xy * xy;
+  if (det < 1e-3 * (xx + yy) ** 2 + 1e-9) return null; // points in a line: can't tell
+  const a = (yy * xu - xy * yu) / det, b = (xx * yu - xy * xu) / det;
+  const c = (yy * xv - xy * yv) / det, d = (xx * yv - xy * xv) / det;
+  return { a, b, c, d, tx: dx - (a * sx + b * sy), ty: dy - (c * sx + d * sy) };
 }
 
-function ransac(src: Pt[], dst: Pt[], thresh: number): { sim: Sim; inliers: boolean[] } | null {
+/** Rules out fits no real body movement produces (mirror images, collapse, wild stretch). */
+function plausible(m: Aff) {
+  const det = m.a * m.d - m.b * m.c;
+  if (det <= 0) return false;
+  const s = Math.sqrt(det);
+  if (s < 0.3 || s > 3) return false;
+  // stretch ratio from the singular values
+  const p = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d) / 2;
+  const q = Math.sqrt(Math.max(0, p * p - det * det));
+  return Math.sqrt((p + q) / Math.max(1e-9, p - q)) < 5;
+}
+
+function ransac(src: Pt[], dst: Pt[], thresh: number): { fit: Aff; inliers: boolean[] } | null {
   const n = src.length;
-  if (n < 4) return null;
-  let bestIn: boolean[] = [], bestCount = 0;
+  if (n < 5) return null;
   const t2 = thresh * thresh;
-  for (let it = 0; it < 80; it++) {
-    const i = (Math.random() * n) | 0;
-    let j = (Math.random() * n) | 0;
-    if (j === i) j = (j + 1) % n;
-    const s = fitTwo(src[i], src[j], dst[i], dst[j]);
-    if (!s) continue;
-    const sc = scaleOf(s);
-    if (sc < 0.3 || sc > 3) continue;
-    const inl = src.map((p, k) => { const q = apply(s, p); return (q.x - dst[k].x) ** 2 + (q.y - dst[k].y) ** 2 < t2; });
+  const count = (m: Aff) => src.map((p, k) => { const q = apply(m, p); return (q.x - dst[k].x) ** 2 + (q.y - dst[k].y) ** 2 < t2; });
+  let best: boolean[] = [], bestN = 0;
+  for (let it = 0; it < 90; it++) {
+    const i = (Math.random() * n) | 0, j = (Math.random() * n) | 0, k = (Math.random() * n) | 0;
+    if (i === j || j === k || i === k) continue;
+    const m = fitAffine([src[i], src[j], src[k]], [dst[i], dst[j], dst[k]]);
+    if (!m || !plausible(m)) continue;
+    const inl = count(m);
     const c = inl.filter(Boolean).length;
-    if (c > bestCount) { bestCount = c; bestIn = inl; }
+    if (c > bestN) { bestN = c; best = inl; }
   }
-  if (bestCount < 4) return null;
-  const s = fitAll(src.filter((_, k) => bestIn[k]), dst.filter((_, k) => bestIn[k]));
-  const inliers = src.map((p, k) => { const q = apply(s, p); return (q.x - dst[k].x) ** 2 + (q.y - dst[k].y) ** 2 < t2; });
-  return { sim: s, inliers };
+  if (bestN < 5) return null;
+  const m = fitAffine(src.filter((_, k) => best[k]), dst.filter((_, k) => best[k]));
+  if (!m || !plausible(m)) return null;
+  return { fit: m, inliers: count(m) };
 }
 
 // ---------- tracker
@@ -228,26 +235,30 @@ export class SkinTracker {
   private prev: Pyramid | null = null;
   private ref: Pt[] = []; // where each point was at lock time
   private cur: Pt[] = []; // where it is now
-  private sim: Sim = IDENTITY; // lock time -> now
+  private m: Aff = IDENTITY; // lock time -> now (overall)
   private cx = 0;
   private cy = 0;
   private r = 0;
   private misses = 0;
 
   /** Starts holding the region around (cx, cy). Returns how many details it found to grip. */
-  lock(frame: Gray, cx: number, cy: number, r: number): number {
+  lock(frame: Gray, cx: number, cy: number, r: number, skin?: Float32Array | null): number {
     this.prev = pyramid(frame);
     this.cx = cx; this.cy = cy; this.r = r;
-    this.cur = corners(frame, cx, cy, r, 120, []);
+    this.cur = corners(frame, cx, cy, r, 140, [], 5, skin);
     this.ref = this.cur.map((p) => ({ ...p }));
-    this.sim = IDENTITY;
+    this.m = IDENTITY;
     this.misses = 0;
     return this.cur.length;
   }
 
+  /** Matched points (lock-time position -> current position) for the mesh warp. */
+  points() { return { ref: this.ref, cur: this.cur }; }
+  get overall() { return this.m; }
+
   /** Follows the skin into the next frame. */
-  update(frame: Gray): { sim: Sim; grip: Grip } {
-    if (!this.prev) return { sim: this.sim, grip: 'lost' };
+  update(frame: Gray, skin?: Float32Array | null): { m: Aff; grip: Grip } {
+    if (!this.prev) return { m: this.m, grip: 'lost' };
     const next = pyramid(frame);
     const keepRef: Pt[] = [], keepCur: Pt[] = [];
     for (let i = 0; i < this.cur.length; i++) {
@@ -259,43 +270,39 @@ export class SkinTracker {
     }
     this.prev = next;
 
-    const fit = ransac(keepRef, keepCur, 2.5);
-    const inliers = fit ? fit.inliers.filter(Boolean).length : 0;
-    if (!fit || inliers < 6) {
+    const weak = () => {
       this.ref = keepRef; this.cur = keepCur;
-      if (++this.misses > 4) return { sim: this.sim, grip: 'lost' };
-      return { sim: this.sim, grip: 'weak' };
-    }
-    // A single frame that leaps much further than a hand-held camera could move is a glitch: skip it.
-    const was = apply(this.sim, { x: this.cx, y: this.cy });
-    const now = apply(fit.sim, { x: this.cx, y: this.cy });
-    const grow = scaleOf(fit.sim) / scaleOf(this.sim);
-    if (Math.hypot(now.x - was.x, now.y - was.y) > this.r * 0.9 * scaleOf(this.sim) || grow > 1.25 || grow < 0.8) {
-      this.ref = keepRef; this.cur = keepCur;
-      if (++this.misses > 4) return { sim: this.sim, grip: 'lost' };
-      return { sim: this.sim, grip: 'weak' };
-    }
-    this.misses = 0;
-    // Light smoothing so the design doesn't shimmer; big moves pass straight through.
-    const s = fit.sim;
-    const jump = Math.hypot(s.tx - this.sim.tx, s.ty - this.sim.ty);
-    const k = Math.min(1, 0.55 + jump / 6);
-    this.sim = {
-      a: this.sim.a + (s.a - this.sim.a) * k,
-      b: this.sim.b + (s.b - this.sim.b) * k,
-      tx: this.sim.tx + (s.tx - this.sim.tx) * k,
-      ty: this.sim.ty + (s.ty - this.sim.ty) * k,
+      return { m: this.m, grip: (++this.misses > 4 ? 'lost' : 'weak') as Grip };
     };
-    this.ref = keepRef.filter((_, i) => fit.inliers[i]);
-    this.cur = keepCur.filter((_, i) => fit.inliers[i]);
+    // Bending skin isn't one flat affine, so allow a few pixels of give before calling a point an outlier.
+    const res = ransac(keepRef, keepCur, Math.max(3, this.r * 0.08 * scaleOf(this.m)));
+    const inliers = res ? res.inliers.filter(Boolean).length : 0;
+    if (!res || inliers < 6) return weak();
+
+    // A single frame that leaps much further than a hand-held camera could move is a glitch: skip it.
+    const was = apply(this.m, { x: this.cx, y: this.cy });
+    const now = apply(res.fit, { x: this.cx, y: this.cy });
+    const grow = scaleOf(res.fit) / scaleOf(this.m);
+    if (Math.hypot(now.x - was.x, now.y - was.y) > this.r * 0.9 * scaleOf(this.m) || grow > 1.25 || grow < 0.8) return weak();
+    this.misses = 0;
+
+    // Light smoothing so the design doesn't shimmer; big moves pass straight through.
+    const k = Math.min(1, 0.55 + Math.hypot(now.x - was.x, now.y - was.y) / 6);
+    const f = res.fit, o = this.m;
+    this.m = {
+      a: o.a + (f.a - o.a) * k, b: o.b + (f.b - o.b) * k, c: o.c + (f.c - o.c) * k, d: o.d + (f.d - o.d) * k,
+      tx: o.tx + (f.tx - o.tx) * k, ty: o.ty + (f.ty - o.ty) * k,
+    };
+    this.ref = keepRef.filter((_, i) => res.inliers[i]);
+    this.cur = keepCur.filter((_, i) => res.inliers[i]);
 
     // Top up with fresh details when the grip thins out (they share the lock-time frame of reference).
-    if (this.cur.length < 40) {
-      const c = apply(this.sim, { x: this.cx, y: this.cy });
-      const fresh = corners(frame, c.x, c.y, this.r * scaleOf(this.sim), 120 - this.cur.length, this.cur);
-      const back = invert(this.sim);
+    if (this.cur.length < 50) {
+      const c = apply(this.m, { x: this.cx, y: this.cy });
+      const fresh = corners(frame, c.x, c.y, this.r * scaleOf(this.m), 140 - this.cur.length, this.cur, 5, skin);
+      const back = invert(this.m);
       for (const p of fresh) { this.cur.push(p); this.ref.push(apply(back, p)); }
     }
-    return { sim: this.sim, grip: inliers < 15 ? 'weak' : 'good' };
+    return { m: this.m, grip: inliers < 15 ? 'weak' : 'good' };
   }
 }

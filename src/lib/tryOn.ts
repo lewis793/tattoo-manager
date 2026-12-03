@@ -202,3 +202,17 @@ export async function compose(backgroundUrl: string, design: HTMLCanvasElement, 
   ctx.restore();
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not save the picture'))), 'image/jpeg', 0.9));
 }
+
+/** Same as compose, for the stage-size layer the design is drawn on while it's holding to skin. */
+export async function composeLayer(backgroundUrl: string, layer: HTMLCanvasElement, stageWidth: number): Promise<Blob> {
+  const bg = await loadImage(backgroundUrl);
+  const c = document.createElement('canvas');
+  c.width = bg.naturalWidth;
+  c.height = bg.naturalHeight;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(bg, 0, 0);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.filter = inkFilter(c.width / stageWidth);
+  ctx.drawImage(layer, 0, 0, c.width, c.height);
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not save the picture'))), 'image/jpeg', 0.9));
+}
