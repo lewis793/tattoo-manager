@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { SAMPLE_FLASH } from '../content/site';
 import { api } from '../lib/api';
 import { setTryOnHandoff } from '../lib/tryOnHandoff';
-import { compose, grabBackground, inkFilter, inkify, loadImage, renderInk, type Placement } from '../lib/tryOn';
+import { compose, drawCover, grabBackground, inkFilter, inkify, loadImage, renderInk, type Placement } from '../lib/tryOn';
 import { useLoad } from '../lib/useLoad';
+import { angleOf, apply, grayFrom, scaleOf, SkinTracker } from '../lib/skinTracker';
 
 interface Chosen { url: string; name: string; isFlash: boolean }
 type CamState = 'off' | 'starting' | 'live' | 'blocked' | 'none';
+type Hold = 'off' | 'holding' | 'weak' | 'lost' | 'nogrip';
 
 const START: Placement = { x: 0.5, y: 0.5, w: 0.36, rot: 0 };
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -34,6 +36,11 @@ export default function TryOn() {
   const [hint, setHint] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [hold, setHold] = useState<Hold>('off');
+  const relock = useRef(false);
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const edited = useRef(false); // the client moved/resized it by hand: grip the skin again where it is now
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -128,6 +135,7 @@ export default function TryOn() {
     const before = [...pts.values()];
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const after = [...pts.values()];
+    edited.current = true;
 
     if (after.length === 1) {
       const dx = (e.clientX - prev.x) / width;
@@ -155,6 +163,7 @@ export default function TryOn() {
   function onUp(e: React.PointerEvent) { pointers.current.delete(e.pointerId); }
   function onWheel(e: React.WheelEvent) {
     setHint(false);
+    edited.current = true;
     setPlace((p) => ({ ...p, w: clamp(p.w * (e.deltaY < 0 ? 1.06 : 0.94), 0.05, 1.4) }));
   }
 
@@ -230,6 +239,57 @@ export default function TryOn() {
   }
 
   const live = cam === 'live' && !frozen;
+
+  // ---------- hold in place: stick the design to the patch of skin under it
+  const holding = hold !== 'off';
+  useEffect(() => {
+    if (!holding || !live) return;
+    let stop = false;
+    let raf = 0;
+    let lastTime = -1;
+    let base: Placement | null = null;
+    let state: Hold = 'holding';
+    const show = (h: Hold) => { if (h !== state) { state = h; setHold(h); } };
+    const tracker = new SkinTracker();
+    const proc = document.createElement('canvas');
+    const ctx = proc.getContext('2d', { willReadFrequently: true })!;
+
+    const tick = () => {
+      if (stop) return;
+      raf = requestAnimationFrame(tick);
+      const v = videoRef.current;
+      const stage = stageRef.current;
+      if (!v || !stage || !v.videoWidth || v.currentTime === lastTime) return;
+      if (pointers.current.size > 0) return; // they're moving it: their fingers win, then we grip again
+      lastTime = v.currentTime;
+      // Work on a small copy of exactly what the stage shows (same crop and mirroring).
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      const k = Math.min(1, 300 / sw);
+      const pw = Math.round(sw * k), ph = Math.round(sh * k);
+      if (proc.width !== pw || proc.height !== ph) { proc.width = pw; proc.height = ph; }
+      drawCover(ctx, v, v.videoWidth, v.videoHeight, pw, ph, mirror);
+      const frame = grayFrom(ctx.getImageData(0, 0, pw, ph));
+
+      if (!base || relock.current || edited.current) {
+        relock.current = false;
+        edited.current = false;
+        base = placeRef.current;
+        const c = inkCanvas.current;
+        const wpx = base.w * pw;
+        const hpx = c && c.width ? (wpx * c.height) / c.width : wpx;
+        const found = tracker.lock(frame, base.x * pw, base.y * ph, Math.max(30, 0.65 * Math.hypot(wpx, hpx)));
+        show(found < 10 ? 'nogrip' : 'holding');
+        return;
+      }
+      const { sim, grip } = tracker.update(frame);
+      if (grip === 'lost') { show('lost'); return; }
+      show(grip === 'weak' ? 'weak' : 'holding');
+      const c = apply(sim, { x: base.x * pw, y: base.y * ph });
+      setPlace({ x: c.x / pw, y: c.y / ph, w: base.w * scaleOf(sim), rot: ((base.rot + angleOf(sim) + 540) % 360) - 180 });
+    };
+    tick();
+    return () => { stop = true; cancelAnimationFrame(raf); };
+  }, [holding, live, mirror]); // eslint-disable-line react-hooks/exhaustive-deps
   const booksOpen = settings && settings.books_mode !== 'closed';
 
   return (
@@ -297,23 +357,42 @@ export default function TryOn() {
                 }} />
             )}
 
-            {hint && ink && <p className="to-hint">Drag to move · pinch to resize and turn</p>}
+            {hint && ink && <p className="to-hint">Drag to move · pinch to resize and turn · then Hold in place</p>}
+            {hold === 'nogrip' && <p className="to-hint wrap">Not much detail to hold on to here. Get the edge of your arm or leg in shot, or more light.</p>}
+            {hold === 'lost' && <p className="to-hint wrap">Lost track. Line it up again and tap Hold.</p>}
             {live && canFlip && (
               <button type="button" className="to-flip" aria-label="Switch camera"
                 onClick={(e) => { e.stopPropagation(); const f = facing === 'user' ? 'environment' : 'user'; setFacing(f); startCamera(f); }}
                 onPointerDown={(e) => e.stopPropagation()}>⟲</button>
             )}
             {frozen && <span className="to-badge">Still photo</span>}
+            {live && ink && (
+              <button type="button" className={`to-follow ${holding ? 'on' : ''} ${hold === 'lost' || hold === 'nogrip' ? 'lost' : ''}`}
+                aria-pressed={holding}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHint(false);
+                  if (hold === 'lost' || hold === 'nogrip') { relock.current = true; setHold('holding'); }
+                  else setHold(holding ? 'off' : 'holding');
+                }}>
+                <span className="dot" aria-hidden />
+                {hold === 'off' && 'Hold in place'}
+                {hold === 'holding' && 'Holding · tap to let go'}
+                {hold === 'weak' && 'Holding · keep it steady'}
+                {(hold === 'lost' || hold === 'nogrip') && 'Lost it · tap to hold again'}
+              </button>
+            )}
           </div>
 
           <div className="to-sliders">
             <label>Size
               <input type="range" min={0.05} max={1.2} step={0.01} value={place.w}
-                onChange={(e) => setPlace((p) => ({ ...p, w: Number(e.target.value) }))} />
+                onChange={(e) => { edited.current = true; setPlace((p) => ({ ...p, w: Number(e.target.value) })); }} />
             </label>
             <label>Turn
               <input type="range" min={-180} max={180} step={1} value={Math.round(place.rot)}
-                onChange={(e) => setPlace((p) => ({ ...p, rot: Number(e.target.value) }))} />
+                onChange={(e) => { edited.current = true; setPlace((p) => ({ ...p, rot: Number(e.target.value) })); }} />
             </label>
             <label>Curve
               <input type="range" min={0} max={1} step={0.01} value={curve} onChange={(e) => setCurve(Number(e.target.value))} />
@@ -326,7 +405,7 @@ export default function TryOn() {
           <div className="to-actions">
             {frozen
               ? <button type="button" className="btn" onClick={() => { setFrozen(null); if (cam !== 'live') startCamera(facing); }}>Back to camera</button>
-              : <button type="button" className="btn" disabled={!live} onClick={freeze}>Hold this frame</button>}
+              : <button type="button" className="btn" disabled={!live} onClick={freeze}>Freeze frame</button>}
             <label className="btn ghost to-photo">
               <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) usePhoto(f); }} />
               Use a photo
@@ -340,6 +419,7 @@ export default function TryOn() {
           </div>
           {msg && <p className="error">{msg}</p>}
           <p className="muted small to-note">
+            Place it, then tap Hold in place and move around: it sticks to your skin. It holds best with the edge of your arm or leg in shot and slow, steady moves.
             Just a rough preview to see how it might look. I'll draw and size your actual tattoo with you.
             Your camera stays on your phone. Nothing is sent to me unless you add it to your form.
           </p>

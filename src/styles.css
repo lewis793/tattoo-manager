@@ -668,6 +668,17 @@ label.check input { width: 20px; height: 20px; accent-color: var(--ink); flex: n
   background: #1c1b18b3; color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 0.86rem; pointer-events: none;
 }
 .to-flip, .to-badge { position: absolute; top: 12px; right: 12px; }
+.to-follow {
+  position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 8px;
+  border: 0; border-radius: 999px; padding: 9px 14px; font: 600 0.86rem var(--sans); cursor: pointer;
+  background: #1c1b18b3; color: #fff; backdrop-filter: blur(6px);
+}
+.to-follow .dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; }
+.to-follow.on { background: var(--mint); color: var(--mint-ink); }
+.to-follow.on .dot { background: currentColor; animation: pulse 1.6s infinite; }
+.to-follow.lost { background: #fff; color: var(--red); }
+.to-follow.lost .dot { animation: none; }
+.to-hint.wrap { white-space: normal; width: max-content; max-width: calc(100% - 32px); text-align: center; }
 .to-flip { width: 46px; height: 46px; border-radius: 50%; border: 0; background: #1c1b18b3; color: #fff; font-size: 1.4rem; cursor: pointer; }
 .to-badge { background: var(--mint); color: var(--mint-ink); padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
 .to-sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 16px; margin-top: 16px; }

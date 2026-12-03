@@ -32,3 +32,4 @@ First person, Mica's own words from her Instagram and form, lightly trimmed. Pla
 | 2026-11-30 | Form mirrors her Google Form; Open / Waiting list / Closed modes | She's on maternity leave running a waiting list. |
 | 2026-12-03 | Live camera try-on, placed by hand; studio Flash section; picture can be added to the form | Lewis: let clients see a design on their body live. Body tracking ("Follow my arm") deferred to a later optional mode. |
 | 2026-12-03 | Try-on ink made to read as tattooed rather than pasted | Lewis: it looked like a picture on top of skin. |
+| 2026-12-03 | "Hold in place": optical-flow skin tracking sticks the design to any patch of skin | Lewis wanted it on any body part. Replaced a hand-tracking version (forearm only, 12 MB download) before it shipped. |
