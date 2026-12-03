@@ -670,7 +670,7 @@ label.check input { width: 20px; height: 20px; accent-color: var(--ink); flex: n
 .to-flip, .to-badge { position: absolute; top: 12px; right: 12px; }
 .to-flip { width: 46px; height: 46px; border-radius: 50%; border: 0; background: #1c1b18b3; color: #fff; font-size: 1.4rem; cursor: pointer; }
 .to-badge { background: var(--mint); color: var(--mint-ink); padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
-.to-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; margin-top: 16px; }
+.to-sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 16px; margin-top: 16px; }
 .to-sliders label { margin-bottom: 8px; }
 .to-sliders input { padding: 0; border: 0; background: none; accent-color: var(--ink); height: 28px; }
 .to-sliders input:focus { box-shadow: none; }

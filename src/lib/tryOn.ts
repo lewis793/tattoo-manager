@@ -10,7 +10,12 @@ export interface Placement {
   rot: number;
 }
 
-export const INK_ALPHA = 0.9;
+/** Healed black ink seen through skin: a cool slate grey, never pure black. */
+const INK = [54, 72, 80];
+
+/** Ink softness at screen size, in CSS pixels: a slightly soft line plus a faint spread into the skin. */
+export const inkFilter = (px = 1) =>
+  `blur(${(0.65 * px).toFixed(2)}px) drop-shadow(0 0 ${(1.8 * px).toFixed(2)}px rgba(54, 72, 80, 0.4))`;
 
 export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -61,6 +66,16 @@ export async function inkify(src: string, removeWhite: boolean | 'auto' = 'auto'
         const k = Math.min(1, Math.max(0, (245 - lum) / 110));
         px[i + 3] = Math.round(px[i + 3] * k);
       }
+      // Linework takes the ink colour; colour work is muted a little, as it is under skin.
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      if (Math.max(r, g, b) - Math.min(r, g, b) < 48) {
+        px[i] = INK[0]; px[i + 1] = INK[1]; px[i + 2] = INK[2];
+      } else {
+        const grey = (r + g + b) / 3;
+        px[i] = (r * 0.75 + grey * 0.25) * 0.88;
+        px[i + 1] = (g * 0.75 + grey * 0.25) * 0.88;
+        px[i + 2] = (b * 0.75 + grey * 0.25) * 0.9;
+      }
       if (px[i + 3] > 24) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -80,6 +95,59 @@ export async function inkify(src: string, removeWhite: boolean | 'auto' = 'auto'
   out.height = maxY - minY + 1;
   out.getContext('2d')!.drawImage(c, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
   return out.toDataURL('image/png');
+}
+
+/**
+ * Renders the design as it would sit in skin: not fully opaque, slightly uneven,
+ * and wrapped round a limb (`curve` 0 = flat, 1 = very round), fading as it turns away.
+ */
+export function renderInk(design: HTMLImageElement, curve: number, out: HTMLCanvasElement) {
+  const w = design.naturalWidth;
+  const h = design.naturalHeight;
+  const pad = Math.round(Math.max(w, h) * 0.02);
+  const W = w + pad * 2;
+  const H = h + pad * 2;
+
+  const flat = document.createElement('canvas');
+  flat.width = W;
+  flat.height = H;
+  const fc = flat.getContext('2d', { willReadFrequently: true })!;
+  fc.globalAlpha = 0.85; // not fully opaque, so skin tone and texture show through
+  fc.drawImage(design, pad, pad, w, h);
+
+  // Slight unevenness, in blotches big enough to survive being scaled down on screen.
+  const img = fc.getImageData(0, 0, W, H);
+  const d = img.data;
+  const cell = Math.max(2, Math.round(Math.max(W, H) / 110));
+  const cols = Math.ceil(W / cell);
+  const noise = Array.from({ length: cols * Math.ceil(H / cell) }, () => 0.78 + Math.random() * 0.22);
+  for (let y = 0; y < H; y++) {
+    const row = Math.floor(y / cell) * cols;
+    for (let x = 0; x < W; x++) d[(y * W + x) * 4 + 3] *= noise[row + Math.floor(x / cell)];
+  }
+  fc.putImageData(img, 0, 0);
+
+  out.width = W;
+  out.height = H;
+  const oc = out.getContext('2d')!;
+  oc.clearRect(0, 0, W, H);
+  const theta = curve * 1.25; // how far round the limb the edges reach (radians)
+  if (theta < 0.02) { oc.drawImage(flat, 0, 0); return; }
+
+  // Cylinder wrap across the design's width: screen position u = sin(angle), so the sides compress.
+  const s = Math.sin(theta);
+  const srcX = (u: number) => ((Math.asin(Math.max(-1, Math.min(1, u * s))) / theta + 1) / 2) * W;
+  const strip = 2;
+  for (let x = 0; x < W; x += strip) {
+    const u0 = (x / W) * 2 - 1;
+    const u1 = (Math.min(W, x + strip) / W) * 2 - 1;
+    const a = srcX(u0);
+    const b = srcX(u1);
+    const facing = Math.sqrt(1 - (((u0 + u1) / 2) * s) ** 2); // cos of the angle away from the camera
+    oc.globalAlpha = 0.45 + 0.55 * facing;
+    oc.drawImage(flat, a, 0, Math.max(0.5, b - a), H, x, 0, Math.min(strip, W - x), H);
+  }
+  oc.globalAlpha = 1;
 }
 
 /** Size of the output picture for a stage, keeping its shape. */
@@ -115,21 +183,21 @@ export function grabBackground(
   return c.toDataURL('image/jpeg', 0.92);
 }
 
-/** Background + design, blended like ink on skin. */
-export async function compose(backgroundUrl: string, designUrl: string, p: Placement): Promise<Blob> {
-  const [bg, design] = await Promise.all([loadImage(backgroundUrl), loadImage(designUrl)]);
+/** Background + rendered ink, blended like ink in skin. */
+export async function compose(backgroundUrl: string, design: HTMLCanvasElement, p: Placement, stageWidth: number): Promise<Blob> {
+  const bg = await loadImage(backgroundUrl);
   const c = document.createElement('canvas');
   c.width = bg.naturalWidth;
   c.height = bg.naturalHeight;
   const ctx = c.getContext('2d')!;
   ctx.drawImage(bg, 0, 0);
   const dw = p.w * c.width;
-  const dh = dw * (design.naturalHeight / design.naturalWidth);
+  const dh = dw * (design.height / design.width);
   ctx.save();
   ctx.translate(p.x * c.width, p.y * c.height);
   ctx.rotate((p.rot * Math.PI) / 180);
   ctx.globalCompositeOperation = 'multiply';
-  ctx.globalAlpha = INK_ALPHA;
+  ctx.filter = inkFilter(c.width / stageWidth); // same softness as on screen (ignored by older Safari)
   ctx.drawImage(design, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not save the picture'))), 'image/jpeg', 0.9));

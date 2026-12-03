@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { SAMPLE_FLASH } from '../content/site';
 import { api } from '../lib/api';
 import { setTryOnHandoff } from '../lib/tryOnHandoff';
-import { compose, grabBackground, inkify, INK_ALPHA, loadImage, type Placement } from '../lib/tryOn';
+import { compose, grabBackground, inkFilter, inkify, loadImage, renderInk, type Placement } from '../lib/tryOn';
 import { useLoad } from '../lib/useLoad';
 
 interface Chosen { url: string; name: string; isFlash: boolean }
@@ -23,6 +23,9 @@ export default function TryOn() {
   const [removeWhite, setRemoveWhite] = useState(true);
   const [ink, setInk] = useState<string | null>(null);
   const [place, setPlace] = useState<Placement>(START);
+  const [curve, setCurve] = useState(0.35);
+  const [inkImg, setInkImg] = useState<HTMLImageElement | null>(null);
+  const inkCanvas = useRef<HTMLCanvasElement>(null);
   const [cam, setCam] = useState<CamState>('off');
   const [mirror, setMirror] = useState(false);
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
@@ -98,6 +101,16 @@ export default function TryOn() {
     if (cam !== 'live' && !frozen) startCamera(facing);
     requestAnimationFrame(() => stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }
+
+  useEffect(() => {
+    if (!ink) { setInkImg(null); return; }
+    let alive = true;
+    loadImage(ink).then((img) => { if (alive) setInkImg(img); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [ink]);
+  useEffect(() => {
+    if (inkImg && inkCanvas.current) renderInk(inkImg, curve, inkCanvas.current);
+  }, [inkImg, curve]);
 
   // ---------- gestures: one finger moves, two fingers resize and turn
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -175,8 +188,8 @@ export default function TryOn() {
   }
   async function picture(): Promise<File | null> {
     const bg = freeze();
-    if (!bg || !ink) { setMsg('Point your camera at the spot first, or use a photo.'); return null; }
-    const blob = await compose(bg, ink, place);
+    if (!bg || !inkImg || !inkCanvas.current) { setMsg('Point your camera at the spot first, or use a photo.'); return null; }
+    const blob = await compose(bg, inkCanvas.current, place, stageSize().w);
     return new File([blob], 'tattoo-try-on.jpg', { type: 'image/jpeg' });
   }
   async function save() {
@@ -277,10 +290,10 @@ export default function TryOn() {
             )}
 
             {ink && (
-              <img className="to-ink" src={ink} alt="" draggable={false}
+              <canvas ref={inkCanvas} className="to-ink" aria-hidden
                 style={{
                   left: `${place.x * 100}%`, top: `${place.y * 100}%`, width: `${place.w * 100}%`,
-                  transform: `translate(-50%, -50%) rotate(${place.rot}deg)`, opacity: INK_ALPHA,
+                  transform: `translate(-50%, -50%) rotate(${place.rot}deg)`, visibility: inkImg ? 'visible' : 'hidden', filter: inkFilter(),
                 }} />
             )}
 
@@ -301,6 +314,9 @@ export default function TryOn() {
             <label>Turn
               <input type="range" min={-180} max={180} step={1} value={Math.round(place.rot)}
                 onChange={(e) => setPlace((p) => ({ ...p, rot: Number(e.target.value) }))} />
+            </label>
+            <label>Curve
+              <input type="range" min={0} max={1} step={0.01} value={curve} onChange={(e) => setCurve(Number(e.target.value))} />
             </label>
           </div>
           {!chosen.isFlash && (
