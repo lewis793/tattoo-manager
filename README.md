@@ -11,6 +11,7 @@ Mica's website and booking system in one. Clients see her portfolio, reviews, pr
 | `/#/work` | Full portfolio, filter by style, swipeable lightbox |
 | `/#/about` | Her story, in her own words |
 | `/#/info` | Prices (custom, Bottomless, flash, prints), policies, aftercare, FAQ |
+| `/#/try-on` | **Try it on**: pick one of her flash designs or upload your own, open the camera and drag / pinch / turn it onto your body live. Hold a frame, save the picture, or add it straight to the enquiry form. |
 | `/#/book` | Her Google Form questions as a 4-step form: you → your tattoo → timing → check & send. Saves a draft as you go. |
 | `/#/c/<token>` | Each client's private page: status, quote, Monzo deposit button, appointments, messages, photo upload, aftercare |
 
@@ -18,6 +19,7 @@ Mica's website and booking system in one. Clients see her portfolio, reviews, pr
 - **Enquiries board**: Waiting list (oldest first, numbered) → New → Messaged → Awaiting deposit → Booked → In progress → Completed. A 2-week strip shows each appointment at its real length.
 - **Enquiry page**: every form answer, photos, quote (sessions × hours, price, deposit), "Deposit received", sessions with Google Calendar links, messages, private notes, "Copy DM with link" for Instagram.
 - **Portfolio**: upload photos, caption, style, star for the home page, reorder, remove.
+- **Flash**: upload flash designs for the try-on page (black linework on white or transparent; white paper is removed automatically). Until she adds some, the try-on shows six simple sample shapes from `public/flash/`.
 - **Settings**: books **Open / Waiting list / Closed**, waiting list message, Monzo link, default deposit, policy and aftercare wording.
 
 Text that rarely changes (her About, reviews, prices, policies, FAQ) lives in `src/content/site.ts`. Edit it there.
@@ -49,6 +51,9 @@ Use a **personal** account (not a work one). Mica never needs the Supabase dashb
 Put the site link in her Instagram bio and Linktree in place of the Google Form.
 
 ## Known limits / next steps
+- **Try-on is "place it yourself"**: the design stays where you put it on screen rather than tracking your arm. It works for any body part and any phone. It runs entirely on the device; nothing is uploaded unless the client adds the picture to their form.
+- **Future: "Follow my arm" mode.** On-device pose/hand tracking (e.g. MediaPipe) to pin a design to the forearm or wrist so it moves with you. Only works where joints are visible (forearm, wrist, hand, roughly upper arm), adds a few MB, and jitters, so it would be an optional switch on top of the current mode.
+- **Already set up Supabase before the try-on was added?** Run `supabase/schema.sql` again (it's safe to re-run) to create the `flash` table.
 - **No email notifications yet.** Next step: a Supabase Edge Function + Resend to email Mica on new enquiries and clients when she replies.
 - **Monzo can't confirm payments automatically**, so she taps "Deposit received".
 - **Portfolio photos** were taken from her Instagram at 1080px. Her originals will look sharper; upload them from Studio → Portfolio.

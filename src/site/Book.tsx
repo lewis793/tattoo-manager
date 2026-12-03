@@ -8,6 +8,7 @@ import {
 } from '../lib/types';
 import { useLoad } from '../lib/useLoad';
 import PhotoPicker from '../components/PhotoPicker';
+import { clearTryOnHandoff, peekTryOnHandoff } from '../lib/tryOnHandoff';
 
 const DRAFT_KEY = 'mica-enquiry-draft';
 const EMPTY: EnquiryInput = {
@@ -42,20 +43,26 @@ function age(dob: string) {
 export default function Book() {
   const [params] = useSearchParams();
   const { data: settings } = useLoad(() => api.getSettings(), []);
+  const [tryOn] = useState(peekTryOnHandoff); // a picture from the try-on page, if they came from there
   const [f, setF] = useState<EnquiryInput>(() => {
     let draft: Partial<EnquiryInput> = {};
     try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'); } catch { /* ignore */ }
-    const type = params.get('type') as SessionType | null;
-    return { ...EMPTY, ...draft, ...(type ? { session_type: type } : {}) };
+    const type = (params.get('type') as SessionType | null) ?? (tryOn?.isFlash ? 'flash' : null);
+    const merged = { ...EMPTY, ...draft, ...(type ? { session_type: type } : {}) };
+    if (tryOn && !merged.description.trim()) {
+      merged.description = tryOn.isFlash ? `Your flash design "${tryOn.designName}" (try-on picture attached). ` : 'My own design (try-on picture attached). ';
+    }
+    return merged;
   });
   const [step, setStep] = useState(0);
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(() => (tryOn ? [tryOn.file] : []));
   const [terms, setTerms] = useState<boolean[]>([]);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ token: string; ref: number } | null>(null);
 
+  useEffect(clearTryOnHandoff, []); // used once; a later visit to the form starts clean
   useEffect(() => {
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify(f)); } catch { /* ignore */ }
   }, [f]);
@@ -151,6 +158,7 @@ export default function Book() {
       <header className="page-head">
         <h1>{waitlist ? 'Join my waiting list' : 'Tell me your idea'}</h1>
         <p className="lede">{waitlist ? settings.waitlist_message : 'Fill this in with as much detail as possible about the tattoo you’d like. I read every one myself.'}</p>
+        {tryOn && <p className="tryon-attached">Your try-on picture is attached. You'll see it on the “Your tattoo” step.</p>}
       </header>
 
       <ol className="form-steps" aria-label="Form progress">
@@ -266,6 +274,8 @@ export default function Book() {
                 </select>
               </Field>
             </div>
+
+            {!tryOn && <p className="hint">Not sure how big? <Link to="/try-on">Try a design on with your camera</Link>.</p>}
 
             <p className="q">Reference photos <span className="muted">(optional)</span></p>
             <PhotoPicker files={files} onChange={setFiles} />

@@ -1,6 +1,6 @@
 // Everything on the public website that isn't managed in the studio area.
 // Words are Mica's own (from her Instagram and waiting list form), lightly trimmed.
-import type { PortfolioItem } from '../lib/types';
+import type { FlashDesign, PortfolioItem } from '../lib/types';
 
 export const ARTIST = {
   name: 'Mica Grice',
@@ -101,3 +101,9 @@ export const SEED_PORTFOLIO: PortfolioItem[] = [
   { id: 's23', url: w(23), caption: 'Teacup', style: 'illustrative', featured: false, position: 23 },
   { id: 's24', url: w(24), caption: 'Castle and family', style: 'illustrative', featured: false, position: 24 },
 ];
+
+/** Simple line designs for the try-on until she uploads her own flash in the studio area. */
+export const SAMPLE_FLASH: FlashDesign[] = [
+  ['sprig', 'Sprig'], ['moon', 'Moon and stars'], ['daisy', 'Daisy'],
+  ['sun', 'Sun'], ['heart', 'Heart and leaves'], ['mountain', 'Mountains'],
+].map(([f, name], i) => ({ id: `sample-${f}`, url: `flash/${f}.svg`, name, position: i }));

@@ -27,6 +27,7 @@ export default function SiteLayout() {
   const links = [
     { to: '/work', label: 'Work' },
     { to: '/about', label: 'About' },
+    { to: '/try-on', label: 'Try it on' },
     { to: '/info', label: 'Prices & info' },
   ];
 

@@ -1,7 +1,7 @@
 // Demo backend: everything lives in this browser's localStorage. Lets you try the app with zero setup.
 import { SEED_PORTFOLIO } from '../content/site';
 import {
-  Api, DEFAULT_SETTINGS, Enquiry, EnquiryInput, Message, Photo, PortfolioItem, Session, Settings,
+  Api, DEFAULT_SETTINGS, Enquiry, EnquiryInput, FlashDesign, Message, Photo, PortfolioItem, Session, Settings,
 } from './types';
 
 interface DB {
@@ -11,6 +11,7 @@ interface DB {
   messages: Message[];
   sessions: Session[];
   portfolio: PortfolioItem[];
+  flash?: FlashDesign[];
   settings: Settings;
 }
 
@@ -75,6 +76,7 @@ function seed(): DB {
       { id: uid(), enquiry_id: e2.id, sender: 'client', body: 'Amazing, just paid the deposit 🙌', created_at: daysFromNow(0, 9) },
     ],
     portfolio: SEED_PORTFOLIO.map((p) => ({ ...p })),
+    flash: [],
     settings: { ...DEFAULT_SETTINGS, monzo_link: 'https://monzo.me/yourname' },
   };
 }
@@ -103,14 +105,14 @@ function mutate<T>(fn: (db: DB) => T): T {
 }
 
 /** Shrink images so they fit in localStorage. */
-async function toSmallDataUrl(file: File, max = 900): Promise<string> {
+async function toSmallDataUrl(file: File, max = 900, type = 'image/jpeg'): Promise<string> {
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * scale);
   c.height = Math.round(bmp.height * scale);
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.72);
+  return c.toDataURL(type, 0.72);
 }
 
 const byToken = (db: DB, t: string) => db.enquiries.find((e) => e.token === t);
@@ -236,5 +238,20 @@ export const demoApi: Api = {
   },
   async deletePortfolio(id) {
     mutate((db) => { db.portfolio = db.portfolio.filter((p) => p.id !== id); });
+  },
+  async listFlash() { return [...(load().flash ?? [])].sort((a, b) => a.position - b.position); },
+  async addFlash(file, name) {
+    const url = await toSmallDataUrl(file, 900, 'image/png'); // PNG keeps transparency
+    mutate((db) => {
+      db.flash ??= [];
+      const top = Math.min(0, ...db.flash.map((f) => f.position)) - 1;
+      db.flash.push({ id: uid(), url, name, position: top });
+    });
+  },
+  async updateFlash(id, patch) {
+    mutate((db) => { const f = db.flash?.find((x) => x.id === id); if (f) Object.assign(f, patch); });
+  },
+  async deleteFlash(id) {
+    mutate((db) => { db.flash = (db.flash ?? []).filter((f) => f.id !== id); });
   },
 };

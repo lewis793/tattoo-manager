@@ -18,6 +18,7 @@ Tokens on `:root` in `src/styles.css`: `--ground #f8f5ef`, `--surface`, `--sunk`
 - **Hero**: three of her starred pieces dealt like photo prints, with the sprig drawing in beside them.
 - **Bottomless card**: mint, with a dot per tattoo for each tier (filled = minimum, outline = up to the maximum).
 - **Reviews**: a swipeable row of quote cards from her Instagram Reviews highlight.
+- **Try it on**: a live camera stage where the design is blended with multiply so it reads as ink on skin. Sample shapes are simple fine-line drawings in her style until her own flash is uploaded.
 - **Week strip** in the studio: two weeks with each session drawn at its real length.
 
 ## Voice
@@ -29,3 +30,4 @@ First person, Mica's own words from her Instagram and form, lightly trimmed. Pla
 | 2026-11-30 | Flash-sheet palette, stencil violet for "planned", dark studio | First version. |
 | 2026-11-30 | Became her full website; light mode everywhere; sage and mint from her Instagram; script accent | Lewis: light mode by default, and a full personal site showing her best work and reviews, with the form as part of it. |
 | 2026-11-30 | Form mirrors her Google Form; Open / Waiting list / Closed modes | She's on maternity leave running a waiting list. |
+| 2026-12-03 | Live camera try-on, placed by hand; studio Flash section; picture can be added to the form | Lewis: let clients see a design on their body live. Body tracking ("Follow my arm") deferred to a later optional mode. |

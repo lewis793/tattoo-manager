@@ -1,10 +1,14 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 
 export const MAX_PHOTOS = 6;
 
 export default function PhotoPicker({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) {
-  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
-  useEffect(() => () => previews.forEach(URL.revokeObjectURL), [previews]);
+  const [previews, setPreviews] = useState<string[]>([]);
+  useEffect(() => {
+    const urls = files.map((f) => URL.createObjectURL(f));
+    setPreviews(urls);
+    return () => urls.forEach(URL.revokeObjectURL);
+  }, [files]);
 
   return (
     <div>

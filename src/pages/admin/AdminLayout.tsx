@@ -21,6 +21,7 @@ export default function AdminLayout() {
         <span className="mark" aria-hidden />
         <NavLink end to="/admin">Enquiries</NavLink>
         <NavLink to="/admin/portfolio">Portfolio</NavLink>
+        <NavLink to="/admin/flash">Flash</NavLink>
         <NavLink to="/admin/settings">Settings</NavLink>
         <span className="sp" />
         <a href="#/" target="_blank" rel="noreferrer">Website ↗</a>

@@ -148,7 +148,10 @@ export default function Home() {
           <h3>Flash designs</h3>
           <p>Pick from my flash sheet, or bring a friend for matching tattoos. Set designs and sizes.</p>
           <p className="price-row">{FLASH.map((f) => <span key={f.n}>{f.n}× <b>£{f.price}</b></span>)}</p>
-          <Link className="link-arrow" to="/book?type=flash">Ask about flash →</Link>
+          <div className="btn-row gap-lg">
+            <Link className="link-arrow" to="/try-on">Try one on with your camera →</Link>
+            <Link className="link-arrow" to="/book?type=flash">Ask about flash →</Link>
+          </div>
         </div>
         <div className="card-soft reveal">
           <p className="kicker">Not a tattoo</p>

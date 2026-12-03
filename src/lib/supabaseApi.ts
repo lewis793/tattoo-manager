@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { SEED_PORTFOLIO } from '../content/site';
-import type { Api, EnquirySummary, Message, PortalView, PortfolioItem, Session, Settings, UpcomingSession } from './types';
+import type { Api, EnquirySummary, FlashDesign, Message, PortalView, PortfolioItem, Session, Settings, UpcomingSession } from './types';
 
 export function makeSupabaseApi(url: string, anonKey: string): Api {
   const sb = createClient(url, anonKey);
@@ -149,6 +149,26 @@ export function makeSupabaseApi(url: string, anonKey: string): Api {
       const row = check(await sb.from('portfolio').select('path').eq(col, val).maybeSingle()) as { path: string | null } | null;
       if (row?.path) await sb.storage.from('portfolio').remove([row.path]);
       check(await sb.from('portfolio').delete().eq(col, val));
+    },
+    async listFlash() {
+      return check(await sb.from('flash').select('id, url, name, position').order('position')) as FlashDesign[];
+    },
+    async addFlash(file, name) {
+      const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const path = `flash/${crypto.randomUUID()}.${ext}`;
+      check(await sb.storage.from('portfolio').upload(path, file, { contentType: file.type || 'image/png' }));
+      const url = sb.storage.from('portfolio').getPublicUrl(path).data.publicUrl;
+      const top = check(await sb.from('flash').select('position').order('position').limit(1)) as { position: number }[];
+      check(await sb.from('flash').insert({ url, path, name, position: (top[0]?.position ?? 0) - 1 }));
+    },
+    async updateFlash(id, patch) {
+      const { id: _id, ...rest } = patch;
+      check(await sb.from('flash').update(rest).eq('id', id));
+    },
+    async deleteFlash(id) {
+      const row = check(await sb.from('flash').select('path').eq('id', id).maybeSingle()) as { path: string | null } | null;
+      if (row?.path) await sb.storage.from('portfolio').remove([row.path]);
+      check(await sb.from('flash').delete().eq('id', id));
     },
   };
 }

@@ -89,6 +89,16 @@ create table if not exists portfolio (
   created_at timestamptz not null default now()
 );
 
+-- Flash designs clients can try on with their camera. Images live in the public portfolio bucket under flash/.
+create table if not exists flash (
+  id uuid primary key default gen_random_uuid(),
+  url text not null,
+  path text,
+  name text not null default '',
+  position int not null default 0,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists photos_enquiry on photos(enquiry_id);
 create index if not exists messages_enquiry on messages(enquiry_id, created_at);
 create index if not exists sessions_enquiry on sessions(enquiry_id, starts_at);
@@ -100,6 +110,7 @@ alter table photos enable row level security;
 alter table messages enable row level security;
 alter table sessions enable row level security;
 alter table portfolio enable row level security;
+alter table flash enable row level security;
 
 drop policy if exists artist_all on settings;
 create policy artist_all on settings for all to authenticated using (true) with check (true);
@@ -117,6 +128,10 @@ drop policy if exists artist_all on portfolio;
 create policy artist_all on portfolio for all to authenticated using (true) with check (true);
 drop policy if exists public_read on portfolio;
 create policy public_read on portfolio for select to anon using (true);
+drop policy if exists artist_all on flash;
+create policy artist_all on flash for all to authenticated using (true) with check (true);
+drop policy if exists public_read on flash;
+create policy public_read on flash for select to anon using (true);
 
 -- Private photo bucket. Clients may upload (insert) but not list or read; the artist reads via signed URLs.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

@@ -145,6 +145,14 @@ export interface PortfolioItem {
   instagram?: string;
 }
 
+/** A ready-made design clients can try on and book. */
+export interface FlashDesign {
+  id: string;
+  url: string;
+  name: string;
+  position: number;
+}
+
 export type BooksMode = 'open' | 'waitlist' | 'closed';
 
 export interface Settings {
@@ -200,6 +208,11 @@ export interface Api {
   addPortfolio(file: File, caption: string, style: Style): Promise<void>;
   updatePortfolio(id: string, patch: Partial<PortfolioItem>): Promise<void>;
   deletePortfolio(id: string): Promise<void>;
+  // flash designs (public read, artist manages)
+  listFlash(): Promise<FlashDesign[]>;
+  addFlash(file: File, name: string): Promise<void>;
+  updateFlash(id: string, patch: Partial<FlashDesign>): Promise<void>;
+  deleteFlash(id: string): Promise<void>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
