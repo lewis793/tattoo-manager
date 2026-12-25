@@ -275,7 +275,7 @@ export default function Book() {
               </Field>
             </div>
 
-            {!tryOn && <p className="hint">Not sure how big? <Link to="/try-on">Try a design on with your camera</Link>.</p>}
+            {!tryOn && <p className="hint">Not sure how big? <Link to="/try-on">Try a design on a photo of you</Link>.</p>}
 
             <p className="q">Reference photos <span className="muted">(optional)</span></p>
             <PhotoPicker files={files} onChange={setFiles} />

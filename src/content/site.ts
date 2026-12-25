@@ -36,12 +36,6 @@ export const FLASH = [
   { n: 3, price: 70 },
 ];
 
-export const PRINTS = {
-  title: 'Custom house portraits',
-  price: '£30 + postage',
-  body: 'A hand-drawn portrait of your home with custom text. Lots of print sizes, or a digital file. A lovely housewarming gift.',
-};
-
 export const POLICIES = [
   { title: 'Deposits', body: 'A deposit secures your appointment and comes off your session price. I take deposits by bank transfer or cash.' },
   { title: 'Arriving', body: "I set aside dedicated time for you, so please arrive 5 minutes early. If you're more than 15 minutes late we may need to reschedule or add a slot to finish the piece, and the full fee still applies for the session you were late to." },

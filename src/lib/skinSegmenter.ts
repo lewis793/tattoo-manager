@@ -1,4 +1,4 @@
-// Finds which pixels are skin, so ink only shows on skin and parts of a design that roll out of view vanish.
+// Finds which pixels are skin in the photo: the outline the design wraps round, and where the ink stops.
 // MediaPipe's selfie multiclass model (body skin + face skin), run on the device. Downloads only on first use.
 import type { ImageSegmenter } from '@mediapipe/tasks-vision';
 import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url';
@@ -66,8 +66,15 @@ function fillHoles(p: Float32Array, w: number, h: number) {
 function resize(src: Float32Array, sw: number, sh: number, dw: number, dh: number) {
   const out = new Float32Array(dw * dh);
   for (let y = 0; y < dh; y++) {
-    const sy = Math.min(sh - 1, (y * sh) / dh) | 0;
-    for (let x = 0; x < dw; x++) out[y * dw + x] = src[sy * sw + (Math.min(sw - 1, (x * sw) / dw) | 0)];
+    const fy = Math.max(0, Math.min(sh - 1.001, ((y + 0.5) * sh) / dh - 0.5));
+    const y0 = Math.floor(fy), ty = fy - y0;
+    for (let x = 0; x < dw; x++) {
+      const fx = Math.max(0, Math.min(sw - 1.001, ((x + 0.5) * sw) / dw - 0.5));
+      const x0 = Math.floor(fx), tx = fx - x0;
+      const i = y0 * sw + x0;
+      const top = src[i] + (src[i + 1] - src[i]) * tx, bot = src[i + sw] + (src[i + sw + 1] - src[i + sw]) * tx;
+      out[y * dw + x] = top + (bot - top) * ty;
+    }
   }
   return out;
 }

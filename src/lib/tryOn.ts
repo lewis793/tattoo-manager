@@ -1,4 +1,4 @@
-// Image helpers for the live try-on. Everything runs on the client's device; nothing is uploaded.
+// Image helpers for the try-on. Everything runs on the client's device; nothing is uploaded.
 
 export interface Placement {
   /** centre, as a fraction of the stage width / height */
@@ -150,37 +150,15 @@ export function renderInk(design: HTMLImageElement, curve: number, out: HTMLCanv
   oc.globalAlpha = 1;
 }
 
-/** Size of the output picture for a stage, keeping its shape. */
-export function outputSize(stageW: number, stageH: number, longSide = 1600) {
-  const s = longSide / Math.max(stageW, stageH);
-  return { w: Math.round(stageW * s), h: Math.round(stageH * s) };
-}
-
-/** Draws a source into a canvas like CSS object-fit: cover (optionally mirrored, for the selfie camera). */
-export function drawCover(
-  ctx: CanvasRenderingContext2D, src: CanvasImageSource, sw: number, sh: number, cw: number, ch: number, mirror = false,
-) {
-  const s = Math.max(cw / sw, ch / sh);
-  const dw = sw * s;
-  const dh = sh * s;
-  ctx.save();
-  if (mirror) { ctx.translate(cw, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
-  ctx.restore();
-}
-
-/** Grabs what the stage is showing (camera frame or photo) as a JPEG data URL. */
-export function grabBackground(
-  src: HTMLVideoElement | HTMLImageElement, stageW: number, stageH: number, mirror: boolean,
-): string {
-  const sw = src instanceof HTMLVideoElement ? src.videoWidth : src.naturalWidth;
-  const sh = src instanceof HTMLVideoElement ? src.videoHeight : src.naturalHeight;
-  const { w, h } = outputSize(stageW, stageH);
+/** Turns the client's photo into a sensibly sized JPEG data URL, keeping its shape. */
+export async function preparePhoto(src: string, longSide = 1600): Promise<{ url: string; w: number; h: number }> {
+  const img = await loadImage(src);
+  const s = Math.min(1, longSide / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  drawCover(c.getContext('2d')!, src, sw, sh, w, h, mirror);
-  return c.toDataURL('image/jpeg', 0.92);
+  c.width = Math.max(1, Math.round(img.naturalWidth * s));
+  c.height = Math.max(1, Math.round(img.naturalHeight * s));
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return { url: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height };
 }
 
 /** Background + rendered ink, blended like ink in skin. */
@@ -203,7 +181,7 @@ export async function compose(backgroundUrl: string, design: HTMLCanvasElement, 
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not save the picture'))), 'image/jpeg', 0.9));
 }
 
-/** Same as compose, for the stage-size layer the design is drawn on while it's holding to skin. */
+/** Same as compose, for the stage-size layer the design is drawn on while it's wrapped round the limb. */
 export async function composeLayer(backgroundUrl: string, layer: HTMLCanvasElement, stageWidth: number): Promise<Blob> {
   const bg = await loadImage(backgroundUrl);
   const c = document.createElement('canvas');

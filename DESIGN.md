@@ -18,7 +18,7 @@ Tokens on `:root` in `src/styles.css`: `--ground #f8f5ef`, `--surface`, `--sunk`
 - **Hero**: three of her starred pieces dealt like photo prints, with the sprig drawing in beside them.
 - **Bottomless card**: mint, with a dot per tattoo for each tier (filled = minimum, outline = up to the maximum).
 - **Reviews**: a swipeable row of quote cards from her Instagram Reviews highlight.
-- **Try it on**: a live camera stage. The design is drawn as healed ink, not a sticker: a cool slate grey (never pure black), 85% opaque so skin shows through, slightly uneven, softened at screen size with a faint spread, multiplied into the skin, and wrapped round the limb with a Curve slider. Tuned by placing it beside her real linework in work/01.jpg. Sample shapes are simple fine-line drawings in her style until her own flash is uploaded.
+- **Try it on**: a photo of the client with the design placed on it by hand (no live camera). The design is drawn as healed ink, not a sticker: a cool slate grey (never pure black), 85% opaque so skin shows through, slightly uneven, softened at screen size with a faint spread, multiplied into the skin, and wrapped round the limb's real shape in the photo (Wrap slider to flatten). Tuned by placing it beside her real linework in work/01.jpg. Sample shapes are simple fine-line drawings in her style until her own flash is uploaded.
 - **Week strip** in the studio: two weeks with each session drawn at its real length.
 
 ## Voice
@@ -34,3 +34,5 @@ First person, Mica's own words from her Instagram and form, lightly trimmed. Pla
 | 2026-12-03 | Try-on ink made to read as tattooed rather than pasted | Lewis: it looked like a picture on top of skin. |
 | 2026-12-03 | "Hold in place": optical-flow skin tracking sticks the design to any patch of skin | Lewis wanted it on any body part. Replaced a hand-tracking version (forearm only, 12 MB download) before it shipped. |
 | 2026-12-03 | Held designs bend with the skin (mesh warp) and are clipped to skin (MediaPipe skin segmentation) | Lewis: as the hand turned, the design didn't cling; parts turning out of view should disappear. ~31 MB one-off download, fetched when the camera opens. |
+| 2026-12-03 | Live tracking dropped; try-on is a still photo with the design wrapped round the real limb shape | Lewis: live sticking wasn't Snapchat-quality (that needs a model per body part); a still photo with a convincing wrap is better. |
+| 2026-12-25 | Live camera view removed; clients take or choose a photo and put the design on it | Lewis: just photos, and people place it themselves. The wrap round the limb stays. |

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { BOTTOMLESS, FAQ, FLASH, POLICIES, PRINTS } from '../content/site';
+import { BOTTOMLESS, FAQ, FLASH, POLICIES } from '../content/site';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 
@@ -23,7 +23,7 @@ export default function Info() {
       <section id="prices" className="info-sec">
         <h2 className="reveal">Prices</h2>
         <div className="price-cards">
-          <div className="price-card reveal">
+          <div className="price-card wide reveal">
             <h3>Custom pieces</h3>
             <p>Every custom tattoo is priced on size, detail and time. Send me your idea and I'll give you a quote and tell you how long it'll take.</p>
           </div>
@@ -45,11 +45,6 @@ export default function Info() {
               </tbody>
             </table>
             <p className="muted small">Set designs and sizes.</p>
-          </div>
-          <div className="price-card reveal">
-            <h3>{PRINTS.title}</h3>
-            <p>{PRINTS.body}</p>
-            <p><b>{PRINTS.price}</b></p>
           </div>
         </div>
       </section>

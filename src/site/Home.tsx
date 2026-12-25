@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ABOUT, ARTIST, BOTTOMLESS, FLASH, PRINTS } from '../content/site';
+import { ABOUT, ARTIST, BOTTOMLESS, FLASH } from '../content/site';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import Lightbox from './Lightbox';
@@ -141,24 +141,17 @@ export default function Home() {
         </ol>
       </section>
 
-      {/* ---------- flash + prints */}
-      <section className="section duo">
+      {/* ---------- flash */}
+      <section className="section">
         <div className="card-soft reveal">
           <p className="kicker">Ready to go</p>
           <h3>Flash designs</h3>
           <p>Pick from my flash sheet, or bring a friend for matching tattoos. Set designs and sizes.</p>
           <p className="price-row">{FLASH.map((f) => <span key={f.n}>{f.n}× <b>£{f.price}</b></span>)}</p>
           <div className="btn-row gap-lg">
-            <Link className="link-arrow" to="/try-on">Try one on with your camera →</Link>
+            <Link className="link-arrow" to="/try-on">Try one on a photo of you →</Link>
             <Link className="link-arrow" to="/book?type=flash">Ask about flash →</Link>
           </div>
-        </div>
-        <div className="card-soft reveal">
-          <p className="kicker">Not a tattoo</p>
-          <h3>{PRINTS.title}</h3>
-          <p>{PRINTS.body}</p>
-          <p className="price-row"><b>{PRINTS.price}</b></p>
-          <a className="link-arrow" href={`https://instagram.com/${ARTIST.instagram}`} target="_blank" rel="noreferrer">Message me on Instagram →</a>
         </div>
       </section>
 

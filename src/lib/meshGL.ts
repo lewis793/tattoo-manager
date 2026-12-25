@@ -1,6 +1,6 @@
 // Draws the bent design with WebGL: one seamless textured mesh (2D canvas clipping leaves faint
 // lines where the triangles meet) and much lighter work for a phone. Fades per corner, smoothly.
-import type { Pt } from './skinTracker';
+import type { Pt } from './limbWrap';
 
 const VS = `
 attribute vec2 pos; attribute vec2 uv; attribute float a;
